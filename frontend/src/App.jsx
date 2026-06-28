@@ -1,20 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "./api.js";
 import Scoreboard from "./components/Scoreboard.jsx";
 import FieldView from "./components/FieldView.jsx";
 import PlayLog from "./components/PlayLog.jsx";
 import LiveFeed from "./components/LiveFeed.jsx";
+import PlayBeats from "./components/PlayBeats.jsx";
 import CoachPanel from "./components/CoachPanel.jsx";
 import AgentStatus from "./components/AgentStatus.jsx";
 import WinScreen from "./components/WinScreen.jsx";
 
-const EXPECTED_DECISIONS = 14; // 7 offense + 7 defense fielded each play
+const EXPECTED_DECISIONS = 14;
 
 const PHASE_LABELS = {
   huddle: "Coaches deliberating with the team…",
   snap: "Players reading the defense…",
   judging: "The Judge is ruling every matchup…",
-  narrating: "Writing the call…",
+  narrating: "Spinning the play into a story…",
   timeout: "Timeout — coach gathers the team…",
 };
 
@@ -22,6 +23,7 @@ export default function App() {
   const [catalog, setCatalog] = useState(null);
   const [state, setState] = useState(null);
   const [film, setFilm] = useState(null);
+  const [currentBeat, setCurrentBeat] = useState(0);
   const [playKey, setPlayKey] = useState(0);
 
   const [offensePlayId, setOffensePlayId] = useState("");
@@ -31,10 +33,8 @@ export default function App() {
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState(null);
 
-  // Live resolution feed.
   const [huddles, setHuddles] = useState({ offense: null, defense: null });
   const [liveDecisions, setLiveDecisions] = useState([]);
-  const [broadcast, setBroadcast] = useState(null);
   const [phase, setPhase] = useState(null);
 
   useEffect(() => {
@@ -48,10 +48,23 @@ export default function App() {
       .catch((e) => setError(e.message));
   }, []);
 
+  // Each player's CURRENT thought, accumulated through the beats up to currentBeat.
+  const thoughts = useMemo(() => {
+    const map = {};
+    if (film) {
+      for (const pl of film.players) map[pl.role] = pl.thought;
+      for (let i = 0; i <= currentBeat && i < film.beats.length; i++) {
+        for (const t of film.beats[i].thoughts || []) map[t.role] = t.thought;
+      }
+    } else {
+      for (const d of liveDecisions) map[d.role] = d.decision;
+    }
+    return map;
+  }, [film, currentBeat, liveDecisions]);
+
   function resetFeed() {
     setHuddles({ offense: null, defense: null });
     setLiveDecisions([]);
-    setBroadcast(null);
   }
 
   async function newGame() {
@@ -59,6 +72,7 @@ export default function App() {
     setStarting(true);
     resetFeed();
     setFilm(null);
+    setCurrentBeat(0);
     try {
       const res = await api.newGame("chiefs", "bills");
       setState(res.state);
@@ -76,32 +90,21 @@ export default function App() {
     setResolving(true);
     resetFeed();
     setFilm(null);
+    setCurrentBeat(0);
     setPhase(PHASE_LABELS.huddle);
     try {
       await api.playStream(state.gameId, { playId: offensePlayId }, { callId: defenseCallId }, (ev) => {
         switch (ev.type) {
-          case "phase":
-            setPhase(PHASE_LABELS[ev.phase] || ev.phase);
-            break;
-          case "huddle":
-            setHuddles((h) => ({ ...h, [ev.side]: { address: ev.address, focus: ev.focus } }));
-            break;
-          case "decision":
-            setLiveDecisions((d) => [...d, ev]);
-            break;
-          case "story":
-            setBroadcast({ headline: ev.headline, story: ev.story });
-            break;
+          case "phase": setPhase(PHASE_LABELS[ev.phase] || ev.phase); break;
+          case "huddle": setHuddles((h) => ({ ...h, [ev.side]: { address: ev.address, focus: ev.focus } })); break;
+          case "decision": setLiveDecisions((d) => [...d, ev]); break;
           case "done":
             setState(ev.state);
-            if (ev.film) setFilm(ev.film);
+            if (ev.film) { setFilm(ev.film); setCurrentBeat(0); }
             setPlayKey((k) => k + 1);
             break;
-          case "error":
-            setError(ev.error);
-            break;
-          default:
-            break;
+          case "error": setError(ev.error); break;
+          default: break;
         }
       });
     } catch (e) {
@@ -117,23 +120,16 @@ export default function App() {
     setError(null);
     setResolving(true);
     resetFeed();
-    setFilm(null);
     setPhase(PHASE_LABELS.timeout);
     try {
       await api.timeoutStream(state.gameId, side, (ev) => {
         switch (ev.type) {
           case "timeout_huddle":
             setHuddles((h) => ({ ...h, [ev.side]: { address: ev.address, focus: ev.focus } }));
-            setBroadcast({ headline: `Timeout — ${ev.team}`, story: ev.address });
             break;
-          case "done":
-            setState(ev.state);
-            break;
-          case "error":
-            setError(ev.error);
-            break;
-          default:
-            break;
+          case "done": setState(ev.state); break;
+          case "error": setError(ev.error); break;
+          default: break;
         }
       });
     } catch (e) {
@@ -144,6 +140,13 @@ export default function App() {
     }
   }
 
+  function selectPlay(f) {
+    if (!f) return;
+    setFilm(f);
+    setCurrentBeat(0);
+    setPlayKey((k) => k + 1);
+  }
+
   if (!state) {
     return (
       <div className="app">
@@ -151,10 +154,9 @@ export default function App() {
         <div className="start-screen">
           <h2>▸ Gridiron Council</h2>
           <p>
-            A 1v1 football strategy game where every player on the field is a Claude agent. Each coach
-            huddles and deliberates with the team, every player makes their own pre-snap read off the
-            coach's plan and their own physical traits, and a Judge agent rules each matchup. Watch the
-            story spin out in real time. First touchdown wins.
+            A 1v1 football game where every player is a Claude agent. Coaches huddle, players make
+            their own reads, a Judge rules each matchup — then the play replays as a story you click
+            through, beat by beat. Hover any player to read their mind. First touchdown wins.
           </p>
           {error && <div className="error-bar">{error}</div>}
           <button className="btn primary" onClick={newGame} disabled={starting || !catalog}>
@@ -166,6 +168,7 @@ export default function App() {
   }
 
   const offTeam = state.teams[state.possession];
+  const beatLine = film ? (film.beats[currentBeat]?.narration || "") : null;
 
   return (
     <div className="app">
@@ -179,39 +182,38 @@ export default function App() {
             <span>ball on the {state.fieldPosition}</span>
             <span className="dot">·</span>
             <span>{offTeam.name} ball</span>
+            {resolving && phase && <><span className="dot">·</span><span className="resolving">{phase}</span></>}
           </div>
           {error && <div className="error-bar">{error}</div>}
-          <FieldView key={playKey} state={state} film={film} liveDecisions={liveDecisions} />
+
+          <FieldView key={playKey} state={state} film={film} currentBeat={currentBeat} thoughts={thoughts} />
+
+          {film && (
+            <div className="field-controls">
+              <button className="btn ghost step" disabled={currentBeat === 0} onClick={() => setCurrentBeat((b) => b - 1)}>◀</button>
+              <div className="story-caption">{beatLine}</div>
+              <button className="btn step" disabled={currentBeat >= film.beats.length - 1} onClick={() => setCurrentBeat((b) => b + 1)}>▶</button>
+            </div>
+          )}
+
           <AgentStatus team={offTeam} />
         </div>
 
         <div className="side-pane">
           <div className="scroll-pane">
-            <LiveFeed
-              huddles={huddles}
-              liveDecisions={liveDecisions}
-              broadcast={broadcast}
-              phase={phase}
-              resolving={resolving}
-              expectedDecisions={EXPECTED_DECISIONS}
-            />
+            <LiveFeed huddles={huddles} liveDecisions={liveDecisions} phase={phase}
+              resolving={resolving} expectedDecisions={EXPECTED_DECISIONS} />
+            <div className="section-title">The Play</div>
+            <PlayBeats film={film} currentBeat={currentBeat} setCurrentBeat={setCurrentBeat} />
             <div className="section-title">Drive Log</div>
-            <PlayLog history={state.playHistory} />
+            <PlayLog history={state.playHistory} onSelect={selectPlay} activeFilm={film} />
           </div>
         </div>
       </div>
 
-      <CoachPanel
-        catalog={catalog}
-        state={state}
-        offensePlayId={offensePlayId}
-        defenseCallId={defenseCallId}
-        setOffensePlayId={setOffensePlayId}
-        setDefenseCallId={setDefenseCallId}
-        onSnap={snap}
-        onTimeout={timeout}
-        resolving={resolving}
-      />
+      <CoachPanel catalog={catalog} state={state} offensePlayId={offensePlayId} defenseCallId={defenseCallId}
+        setOffensePlayId={setOffensePlayId} setDefenseCallId={setDefenseCallId}
+        onSnap={snap} onTimeout={timeout} resolving={resolving} />
 
       <WinScreen state={state} onNewGame={newGame} />
     </div>

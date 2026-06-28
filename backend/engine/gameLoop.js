@@ -9,7 +9,7 @@ import { buildMatchupList } from "./matchupResolver.js";
 import { callPlayerAgent } from "../agents/playerAgent.js";
 import { callJudgeAgent } from "../agents/judgeAgent.js";
 import { callCoachAgent } from "../agents/coachAgent.js";
-import { callNarratorAgent } from "../agents/narratorAgent.js";
+import { callDirectorAgent } from "../agents/directorAgent.js";
 import { applyTurnover, applyTurnoverOnDowns } from "./turnoverEngine.js";
 
 const byRole = (players, role) => players.find((p) => p.role === role);
@@ -90,18 +90,18 @@ export async function resolvePlay(gs, call, emit = noop) {
   const log = applyRuling(gs, ruling);
   const resultFieldPosition = clampField(preFieldPosition + (ruling.playResult.yardsGained || 0));
 
-  // 6. Narrate the play.
+  // 6. Direct the play into a clickable story timeline.
   emit("phase", { phase: "narrating" });
-  const narration = await callNarratorAgent({
+  const narration = await callDirectorAgent({
     gs,
     situation: {
       down: gs._pre?.down ?? gs.down,
       yardsToGo: gs._pre?.yardsToGo ?? gs.yardsToGo,
       fieldPosition: preFieldPosition,
     },
-    play, defCall, offenseCoach, defenseCoach, playerDecisions, ruling, log,
+    play, defCall, offenseCoach, defenseCoach, playerDecisions, ruling, log, resultFieldPosition,
   });
-  emit("story", narration);
+  emit("story", { headline: narration.headline, beats: narration.beats });
 
   // 7. Fatigue + clock (timeout freezes the clock for one snap).
   decayFatigue([
@@ -115,7 +115,7 @@ export async function resolvePlay(gs, call, emit = noop) {
   gs.postPlayFilm = buildFilm(gs, play, defCall, offenseCoach, defenseCoach, playerDecisions, ruling, offSide, {
     preFieldPosition,
     resultFieldPosition,
-    story: narration.story,
+    beats: narration.beats,
     headline: narration.headline,
   });
 
@@ -128,9 +128,10 @@ export async function resolvePlay(gs, call, emit = noop) {
     outcome: ruling.playResult.outcome,
     yardsGained: ruling.playResult.yardsGained,
     headline: narration.headline,
-    story: narration.story,
+    story: narration.beats.map((b) => b.narration).join(" "),
     log,
     turnover: ruling.playResult.turnover?.occurred || false,
+    film: gs.postPlayFilm,
   });
 
   emit("done", { state: gs, film: gs.postPlayFilm });
@@ -236,22 +237,36 @@ function buildFilm(gs, play, defCall, offenseCoach, defenseCoach, playerDecision
     return { players: m.players, context: m.context, ruling: m.ruling, winner: m.winner, winnerSide };
   });
 
-  const decisionsBySide = (side) =>
-    playerDecisions
-      .filter((d) => d.side === side)
-      .map((d) => ({ role: d.role, name: d.name, decision: d.decision, confidence: d.confidence }));
+  const teamOf = (side) => (side === "offense" ? gs.teams[offSide] : gs.teams[offSide === "home" ? "away" : "home"]);
+
+  // Fielded players with jersey number + their pre-snap thought (the base
+  // thought; the director's beats update these moment-to-moment).
+  const players = playerDecisions.map((d) => {
+    const team = teamOf(d.side);
+    const pl = team.players.find((p) => p.role === d.role);
+    return {
+      role: d.role,
+      name: d.name,
+      number: pl?.number ?? "",
+      position: d.position,
+      side: d.side,
+      thought: d.decision,
+      confidence: d.confidence,
+    };
+  });
 
   return {
     playId: play.id,
     playName: play.name,
     playType: play.playType,
+    offenseAbbr: gs.teams[offSide].abbr,
+    defenseAbbr: gs.teams[offSide === "home" ? "away" : "home"].abbr,
     offenseFormation: play.formation,
     defenseFormation: defCall.formation,
     defenseCoverage: defCall.coverage,
     offenseCoach,
     defenseCoach,
-    offense: decisionsBySide("offense"),
-    defense: decisionsBySide("defense"),
+    players,
     matchups: matchupResults,
     outcome: ruling.playResult.outcome,
     yardsGained: ruling.playResult.yardsGained,
@@ -260,7 +275,7 @@ function buildFilm(gs, play, defCall, offenseCoach, defenseCoach, playerDecision
     preYardsToGo: gs._pre?.yardsToGo ?? gs.yardsToGo,
     preFieldPosition: extra.preFieldPosition,
     resultFieldPosition: extra.resultFieldPosition,
-    story: extra.story,
+    beats: extra.beats,
     headline: extra.headline,
   };
 }

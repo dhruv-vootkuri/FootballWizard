@@ -1,6 +1,6 @@
 // Real-time resolution feed: both coaches' huddles, each player's pre-snap
 // decision as it streams in, and the narrated broadcast call when it lands.
-export default function LiveFeed({ huddles, liveDecisions, broadcast, phase, resolving, expectedDecisions }) {
+export default function LiveFeed({ huddles, liveDecisions, phase, resolving, expectedDecisions }) {
   const off = huddles.offense;
   const def = huddles.defense;
   const decided = liveDecisions.length;
@@ -33,19 +33,6 @@ export default function LiveFeed({ huddles, liveDecisions, broadcast, phase, res
         ))}
       </div>
 
-      {(broadcast || (resolving && decided > 0)) && (
-        <>
-          <div className="section-title">Broadcast</div>
-          {broadcast ? (
-            <div className="broadcast">
-              <div className="headline">{broadcast.headline}</div>
-              <div className="story">{broadcast.story}</div>
-            </div>
-          ) : (
-            <div className="log-empty">The call is being written…</div>
-          )}
-        </>
-      )}
     </div>
   );
 }
