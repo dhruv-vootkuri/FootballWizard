@@ -9,7 +9,7 @@ export default function WinScreen({ state, onNewGame }) {
         <p>
           {state.teams.away.name} {state.score.away} — {state.score.home} {state.teams.home.name}
         </p>
-        {last && <p style={{ marginTop: 14 }}>{last.summary}</p>}
+        {last && <p style={{ marginTop: 14 }}>{last.story}</p>}
         <button className="btn primary" style={{ marginTop: 22 }} onClick={onNewGame}>
           New Game
         </button>

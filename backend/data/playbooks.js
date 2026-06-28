@@ -313,3 +313,30 @@ export const DEFENSE_PLAYBOOK = [
 export function getDefenseCall(id) {
   return DEFENSE_PLAYBOOK.find((d) => d.id === id) || null;
 }
+
+// Derive a specific assignment for any of the 22 roles from the called plays.
+// Skill players use the playbook's per-role assignments; linemen and the back
+// seven get sensible assignments derived from the play type and coverage.
+export function deriveAssignment(role, side, play, defCall) {
+  if (side === "offense") {
+    if (play.assignments[role]) return play.assignments[role];
+    // Offensive line.
+    if (["LT", "LG", "C", "RG", "RT"].includes(role)) {
+      return play.playType === "run"
+        ? "fire off the ball and drive your man to open the running lane"
+        : "set, anchor the pocket, and protect the quarterback";
+    }
+    return `carry out your ${role} responsibility on ${play.name}`;
+  }
+
+  // Defense — map the call's group assignments onto the real positions.
+  const a = defCall.assignments;
+  if (["LE", "DT1", "DT2", "RE"].includes(role)) return a.DL || "win your gap and pressure the ball";
+  if (role === "MLB") return a.LB1 || "read your keys and fill downhill";
+  if (role === "WLB" || role === "SLB") return a.LB2 || "read the play and cover your zone";
+  if (role === "CB1") return a.CB1 || "cover the outside receiver";
+  if (role === "CB2") return a.CB2 || "cover the outside receiver";
+  if (role === "FS") return a.S1 || "play deep and help over the top";
+  if (role === "SS") return a.S2 || "read the play and support the run/coverage";
+  return `play your ${role} role in ${defCall.name}`;
+}

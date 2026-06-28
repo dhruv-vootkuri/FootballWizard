@@ -233,6 +233,8 @@ button { font-family: var(--pixel); cursor: pointer; }
 .beat-card.seen { color: var(--ink); }
 .beat-card.active { border-color: var(--amber); color: var(--amber); }
 .beat-card.active .bc-idx { color: var(--amber); }
+.beat-pending { font-size: 16px; color: var(--muted); padding: 6px 2px; }
+.log-row .sub .replay { color: var(--amber); }
 
 /* ---------- Coach panel ---------- */
 .coach-panel {
@@ -255,6 +257,12 @@ button { font-family: var(--pixel); cursor: pointer; }
   padding: 9px 10px; font-family: var(--read); font-size: 19px;
 }
 .field-group .static { font-size: 17px; color: var(--muted); }
+.field-group .coach-msg {
+  width: 100%; background: var(--bg-elev); color: var(--ink);
+  border: 2px solid #0a0e15; box-shadow: var(--shadow-sm);
+  padding: 9px 10px; font-family: var(--read); font-size: 18px;
+}
+.field-group .coach-msg::placeholder { color: var(--muted); }
 .actions { display: flex; flex-direction: column; gap: 10px; }
 
 .btn {

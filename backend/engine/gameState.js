@@ -33,6 +33,7 @@ export function createGameState(homeId = "chiefs", awayId = "bills") {
     score: { home: 0, away: 0 },
     timeouts: { home: 3, away: 3 },
     _freezeClock: false,
+    livePlay: null, // the in-progress play (incremental resolution)
     teams: {
       home: {
         id: home.id,

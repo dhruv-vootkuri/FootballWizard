@@ -1,13 +1,15 @@
-// Express server: game state, agent orchestration, API routes.
-// Games are held in memory (single-game-to-first-TD product; no persistence).
+// Express server: game state + incremental play resolution.
+// The human is the head coach. A play is started with /api/snap (pre-snap reads
+// + the snap frame) and advanced one event at a time with /api/step.
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { createGameState } from "./engine/gameState.js";
-import { resolvePlay, callTimeout } from "./engine/gameLoop.js";
+import { initLivePlay, stepLivePlay, callTimeout } from "./engine/play.js";
+import { callPlayerAgent } from "./agents/playerAgent.js";
 import { enrichGameTeams } from "./data/youcom.js";
-import { OFFENSE_PLAYBOOK, DEFENSE_PLAYBOOK } from "./data/playbooks.js";
-import { TEAM_IDS, getTeam } from "./data/teams.js";
+import { OFFENSE_PLAYBOOK, DEFENSE_PLAYBOOK, getOffensePlay, getDefenseCall, deriveAssignment } from "./data/playbooks.js";
+import { TEAM_IDS, getTeam, OFFENSE_ROLES, DEFENSE_ROLES } from "./data/teams.js";
 
 const app = express();
 app.use(cors());
@@ -20,7 +22,6 @@ app.get("/api/health", (_req, res) => {
   res.json({ ok: true, hasApiKey: Boolean(process.env.ANTHROPIC_API_KEY) });
 });
 
-// Static catalog the UI needs to render coach panels.
 app.get("/api/catalog", (_req, res) => {
   res.json({
     teams: TEAM_IDS.map((id) => {
@@ -32,7 +33,6 @@ app.get("/api/catalog", (_req, res) => {
   });
 });
 
-// Create a new game (defaults: Chiefs home vs Bills away).
 app.post("/api/game", async (req, res) => {
   try {
     const home = req.body?.home || "chiefs";
@@ -55,37 +55,79 @@ app.get("/api/state/:gameId", (req, res) => {
   res.json({ state: gs });
 });
 
-// NDJSON streaming helper: write one JSON object per line so the client can
-// react to each agent event in real time.
+// NDJSON streaming helper.
 function streamSetup(res) {
   res.setHeader("Content-Type", "application/x-ndjson");
   res.setHeader("Cache-Control", "no-cache");
   res.setHeader("X-Accel-Buffering", "no");
-  return (type, payload) => {
-    res.write(JSON.stringify({ type, ...payload }) + "\n");
-  };
+  return (type, payload) => res.write(JSON.stringify({ type, ...payload }) + "\n");
 }
 
-// Resolve one play — streams huddles, decisions, ruling, and the narrated story.
-app.post("/api/play", async (req, res) => {
-  const { gameId, offense, defense } = req.body || {};
+// Snap a play: fire all 22 player agents (pre-snap reads) in parallel, streaming
+// each as it lands, then build the snap frame. Does NOT resolve the play.
+app.post("/api/snap", async (req, res) => {
+  const { gameId, offense, defense, coachMessages } = req.body || {};
   const gs = games.get(gameId);
   if (!gs) return res.status(404).json({ error: "Game not found" });
   if (gs.winner) return res.status(409).json({ error: "Game is over", state: gs });
+  if (gs.livePlay && !gs.livePlay.over) {
+    return res.status(409).json({ error: "Finish the current play first" });
+  }
+
+  const play = getOffensePlay(offense?.playId);
+  const defCall = getDefenseCall(defense?.callId);
+  if (!play) return res.status(400).json({ error: `Unknown offensive play: ${offense?.playId}` });
+  if (!defCall) return res.status(400).json({ error: `Unknown defensive call: ${defense?.callId}` });
+
+  const offMsg = (coachMessages?.offense || "").trim();
+  const defMsg = (coachMessages?.defense || "").trim();
 
   const emit = streamSetup(res);
   try {
-    await resolvePlay(gs, { offense, defense }, emit);
+    const offKey = gs.possession;
+    const defKey = offKey === "home" ? "away" : "home";
+    const off = gs.teams[offKey];
+    const def = gs.teams[defKey];
+
+    const task = (player, side, opponentFormation, coachMessage) =>
+      callPlayerAgent({
+        player, teamName: (side === "offense" ? off : def).name, side,
+        assignment: deriveAssignment(player.role, side, play, defCall),
+        opponentFormation, gs, coachMessage,
+      }).then((d) => { emit("decision", d); return d; });
+
+    const offenseTasks = OFFENSE_ROLES.map((r) => task(off.players.find((p) => p.role === r), "offense", defCall.formation, offMsg));
+    const defenseTasks = DEFENSE_ROLES.map((r) => task(def.players.find((p) => p.role === r), "defense", play.formation, defMsg));
+    const decisions = await Promise.all([...offenseTasks, ...defenseTasks]);
+
+    initLivePlay(gs, play, defCall, decisions);
+    emit("snap_ready", { livePlay: gs.livePlay, state: gs });
     res.end();
   } catch (err) {
-    console.error("Play resolution failed:", err);
+    console.error("Snap failed:", err);
     emit("error", { error: err.message });
     res.end();
   }
 });
 
-// Call a timeout — streams the coach's strategic huddle.
-app.post("/api/timeout", async (req, res) => {
+// Resolve the next important event of the current play.
+app.post("/api/step", async (req, res) => {
+  const { gameId } = req.body || {};
+  const gs = games.get(gameId);
+  if (!gs) return res.status(404).json({ error: "Game not found" });
+  if (!gs.livePlay || !gs.livePlay.active) return res.status(409).json({ error: "No active play" });
+
+  try {
+    const lp = await stepLivePlay(gs);
+    res.json({ livePlay: lp, state: gs });
+  } catch (err) {
+    console.error("Step failed:", err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Timeout — the human coach stops the clock (no AI dialogue).
+app.post("/api/timeout", (req, res) => {
   const { gameId, side } = req.body || {};
   const gs = games.get(gameId);
   if (!gs) return res.status(404).json({ error: "Game not found" });
@@ -93,14 +135,11 @@ app.post("/api/timeout", async (req, res) => {
   if (side !== "offense" && side !== "defense") {
     return res.status(400).json({ error: "side must be 'offense' or 'defense'" });
   }
-
-  const emit = streamSetup(res);
   try {
-    await callTimeout(gs, side, emit);
-    res.end();
+    callTimeout(gs, side);
+    res.json({ state: gs });
   } catch (err) {
-    emit("error", { error: err.message });
-    res.end();
+    res.status(400).json({ error: err.message });
   }
 });
 

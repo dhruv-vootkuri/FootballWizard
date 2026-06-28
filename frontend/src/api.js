@@ -1,5 +1,4 @@
-// Thin client for the backend API. Plays and timeouts stream NDJSON so the UI
-// can react to each agent event (huddle → decisions → ruling → story) live.
+// Thin client. /snap streams the 22 pre-snap reads; /step resolves one event.
 const BASE = "/api";
 
 async function req(path, options) {
@@ -8,25 +7,24 @@ async function req(path, options) {
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
+const postJSON = (path, body) =>
+  req(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-// POST a body, then read newline-delimited JSON events, calling onEvent per line.
 async function stream(path, body, onEvent) {
   const res = await fetch(BASE + path, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   const reader = res.body.getReader();
-  const decoder = new TextDecoder();
+  const dec = new TextDecoder();
   let buf = "";
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    buf += decoder.decode(value, { stream: true });
+    buf += dec.decode(value, { stream: true });
     let idx;
     while ((idx = buf.indexOf("\n")) >= 0) {
       const line = buf.slice(0, idx).trim();
@@ -39,14 +37,9 @@ async function stream(path, body, onEvent) {
 
 export const api = {
   catalog: () => req("/catalog"),
-  newGame: (home, away) =>
-    req("/game", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ home, away }),
-    }),
-  playStream: (gameId, offense, defense, onEvent) =>
-    stream("/play", { gameId, offense, defense }, onEvent),
-  timeoutStream: (gameId, side, onEvent) =>
-    stream("/timeout", { gameId, side }, onEvent),
+  newGame: (home, away) => postJSON("/game", { home, away }),
+  snap: (gameId, offense, defense, coachMessages, onEvent) =>
+    stream("/snap", { gameId, offense, defense, coachMessages }, onEvent),
+  step: (gameId) => postJSON("/step", { gameId }),
+  timeout: (gameId, side) => postJSON("/timeout", { gameId, side }),
 };

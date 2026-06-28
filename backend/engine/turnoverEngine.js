@@ -13,8 +13,8 @@ export function applyTurnover(gs, turnover, fieldAtPlay) {
   const defenseGets = defenseKey(gs); // the side that just took it away
   const takeawayTeam = gs.teams[defenseGets];
 
-  // Mirror field position to the recovering team's frame of reference.
-  // Small random return is folded into the mirror for flavor.
+  // Mirror the takeaway spot into the recovering team's frame of reference
+  // (a ball taken away at the offense's x becomes 100 - x for the new offense).
   const newField = Math.max(1, Math.min(99, 100 - fieldAtPlay));
 
   gs.possession = defenseGets;
