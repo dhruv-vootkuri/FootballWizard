@@ -82,39 +82,61 @@ export default function FieldView({ state, film, liveDecisions = [] }) {
 
   const Token = ({ x, y, label, side, ring, pulse }) => (
     <g className={pulse ? "tok-pulse" : ""}>
-      {pulse && <circle cx={x} cy={y} r={18} fill="none" stroke="var(--amber)" strokeWidth="1.5" opacity="0.5" />}
+      {pulse && <circle cx={x} cy={y} r={20} fill="none" stroke="var(--amber)" strokeWidth="2" opacity="0.6" />}
       <circle
-        cx={x} cy={y} r={13}
-        fill={side === "offense" ? "var(--amber)" : "transparent"}
-        stroke={ring || (side === "offense" ? "var(--amber)" : "var(--field-line)")}
-        strokeWidth={ring ? 3 : 2}
+        cx={x} cy={y} r={14}
+        fill={side === "offense" ? "var(--amber)" : "#1f2d3f"}
+        stroke={ring || "#0a0e15"}
+        strokeWidth={ring ? 4 : 3}
       />
-      <text x={x} y={y + 4} textAnchor="middle" fontSize="10" fontFamily="var(--mono)"
+      <text x={x} y={y + 4} textAnchor="middle" fontSize="11"
         fill={side === "offense" ? "#1a1205" : "var(--field-line)"}>{label}</text>
     </g>
   );
 
   const routes = film ? (film.playType === "run" ? RUN_ROUTES : PASS_ROUTES) : null;
+  const FY = TOP - 8;
+  const FH = BOT - TOP + 16;
+
+  // Mowing stripes (10-yard bands) + yard numbers.
+  const bands = Array.from({ length: 10 }, (_, i) => i);
+  const numberFor = (y) => (y <= 50 ? y : 100 - y);
 
   return (
     <div className="field-wrap">
       <svg className="field-svg" viewBox={`0 0 ${VB_W} ${VB_H}`} role="img" aria-label="Field">
-        <rect x="0" y={TOP - 8} width={VB_W} height={BOT - TOP + 16} fill="var(--field-green)" />
-        <rect x="0" y={TOP - 8} width={EZ} height={BOT - TOP + 16} fill="#13281d" />
-        <rect x={X1} y={TOP - 8} width={EZ} height={BOT - TOP + 16} fill="#13281d" />
-        <text x={EZ / 2} y={(TOP + BOT) / 2} fill="var(--field-line)" fontSize="20" fontFamily="var(--mono)"
-          textAnchor="middle" transform={`rotate(-90 ${EZ / 2} ${(TOP + BOT) / 2})`} opacity="0.7">{def.abbr}</text>
-        <text x={X1 + EZ / 2} y={(TOP + BOT) / 2} fill="var(--field-line)" fontSize="20" fontFamily="var(--mono)"
-          textAnchor="middle" transform={`rotate(90 ${X1 + EZ / 2} ${(TOP + BOT) / 2})`} opacity="0.7">{off.abbr}</text>
+        {/* striped turf */}
+        {bands.map((i) => (
+          <rect key={i} x={yardToX(i * 10)} y={FY} width={yardToX((i + 1) * 10) - yardToX(i * 10)}
+            height={FH} fill={i % 2 ? "var(--field-stripe)" : "var(--field-green)"} />
+        ))}
+        {/* end zones */}
+        <rect x="0" y={FY} width={EZ} height={FH} fill="#2f6b2a" />
+        <rect x={X1} y={FY} width={EZ} height={FH} fill="#2f6b2a" />
+        <text x={EZ / 2} y={(TOP + BOT) / 2} fill="var(--field-line)" fontSize="22"
+          textAnchor="middle" transform={`rotate(-90 ${EZ / 2} ${(TOP + BOT) / 2})`} opacity="0.85">{def.abbr}</text>
+        <text x={X1 + EZ / 2} y={(TOP + BOT) / 2} fill="var(--field-line)" fontSize="22"
+          textAnchor="middle" transform={`rotate(90 ${X1 + EZ / 2} ${(TOP + BOT) / 2})`} opacity="0.85">{off.abbr}</text>
 
+        {/* yard lines */}
         {yardLines.map((x, i) => (
           <line key={i} x1={x} y1={TOP} x2={x} y2={BOT} stroke="var(--field-line)"
-            strokeWidth={i % 5 === 0 ? 1.4 : 0.7} opacity="0.4" />
+            strokeWidth={i === 0 || i === 10 ? 3 : 2} opacity={i === 0 || i === 10 ? 1 : 0.7} />
         ))}
+        {/* yard numbers */}
+        {[10, 20, 30, 40, 50, 60, 70, 80, 90].map((y) => (
+          <g key={y}>
+            <text x={yardToX(y)} y={pctToY(0.95)} fill="var(--field-line)" fontSize="13"
+              textAnchor="middle" opacity="0.75">{numberFor(y)}</text>
+            <text x={yardToX(y)} y={pctToY(0.07)} fill="var(--field-line)" fontSize="13"
+              textAnchor="middle" opacity="0.75">{numberFor(y)}</text>
+          </g>
+        ))}
+        {/* hash marks */}
         {hashRows.map((hy, r) =>
           yardLines.map((x, i) => (
             <line key={`${r}-${i}`} x1={x} y1={hy - 5} x2={x} y2={hy + 5}
-              stroke="var(--field-line)" strokeWidth="0.7" opacity="0.4" />
+              stroke="var(--field-line)" strokeWidth="1.2" opacity="0.55" />
           ))
         )}
 
