@@ -15,7 +15,7 @@ const PLAYER_SCHEMA = {
   additionalProperties: false,
 };
 
-function buildPrompt(player, assignment, opponentFormation, gs, side) {
+function buildPrompt(player, assignment, opponentFormation, gs, side, coachMessage) {
   const sideLabel = side === "offense" ? "offense" : "defense";
   return `You are ${player.name}, a ${player.position} on ${sideLabel} for the ${gs.teams[gs.possession === "home" ? (side === "offense" ? "home" : "away") : (side === "offense" ? "away" : "home")].name}.
 
@@ -23,6 +23,8 @@ Your physical profile (0-100 ratings):
 ${JSON.stringify(player.stats)}
 
 Your fatigue level: ${player.fatigue}/100. Below 60 your effectiveness drops noticeably.
+
+In the huddle, your coach told the team: "${coachMessage}"
 
 Your assignment on this play: ${assignment}
 
@@ -48,8 +50,8 @@ Output JSON only:
  * Run one player agent.
  * @returns {Promise<{role,name,position,side,decision,confidence,reasoning}>}
  */
-export async function callPlayerAgent({ player, assignment, opponentFormation, gs, side }) {
-  const prompt = buildPrompt(player, assignment, opponentFormation, gs, side);
+export async function callPlayerAgent({ player, assignment, opponentFormation, gs, side, coachMessage = "" }) {
+  const prompt = buildPrompt(player, assignment, opponentFormation, gs, side, coachMessage);
   try {
     const out = await callClaudeJSON(prompt, PLAYER_SCHEMA, { maxTokens: 512 });
     return {

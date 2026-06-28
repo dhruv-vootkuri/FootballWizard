@@ -31,6 +31,8 @@ export function createGameState(homeId = "chiefs", awayId = "bills") {
     clockSeconds: QUARTER_SECONDS,
     clock: formatClock(QUARTER_SECONDS),
     score: { home: 0, away: 0 },
+    timeouts: { home: 3, away: 3 },
+    _freezeClock: false,
     teams: {
       home: {
         id: home.id,

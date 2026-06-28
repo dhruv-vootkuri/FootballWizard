@@ -1,23 +1,25 @@
-// Core play loop: validate → fire all player agents in parallel → build
-// matchups → call the Judge → apply the ruling → update fatigue → assemble the
-// post-play film. The full gameState is passed into every agent call.
+// Core play loop. Streams progress through an `emit` callback so the UI can
+// show, in real time: both coaches' huddles → each player's pre-snap decision
+// as it lands → the Judge's ruling → the narrated story. The full gameState is
+// passed into every agent call.
 import { offenseKey, defenseKey, tickClock, pushHistory } from "./gameState.js";
 import { getOffensePlay, getDefenseCall } from "../data/playbooks.js";
 import { OFFENSE_ROLES, DEFENSE_ROLES } from "../data/teams.js";
 import { buildMatchupList } from "./matchupResolver.js";
 import { callPlayerAgent } from "../agents/playerAgent.js";
 import { callJudgeAgent } from "../agents/judgeAgent.js";
+import { callCoachAgent } from "../agents/coachAgent.js";
+import { callNarratorAgent } from "../agents/narratorAgent.js";
 import { applyTurnover, applyTurnoverOnDowns } from "./turnoverEngine.js";
 
 const byRole = (players, role) => players.find((p) => p.role === role);
+const noop = () => {};
 
 /**
- * Resolve one play.
- * @param {object} gs - canonical game state (mutated)
- * @param {object} call - { offense: {playId}, defense: {callId} }
+ * Resolve one play, streaming progress via `emit(type, payload)`.
  * @returns {Promise<object>} updated gameState
  */
-export async function resolvePlay(gs, call) {
+export async function resolvePlay(gs, call, emit = noop) {
   if (gs.winner) throw new Error("Game is over.");
 
   // 1. Validate the play calls.
@@ -39,69 +41,137 @@ export async function resolvePlay(gs, call) {
   def.formation = defCall.formation;
   def.playCalled = defCall.name; // coverage stays hidden from the offense agents
   gs.status = "resolving";
+  const preFieldPosition = gs.fieldPosition;
 
-  // 2. Fire all player agents in parallel.
-  const offenseTasks = OFFENSE_ROLES.map((role) => {
-    const player = byRole(off.players, role);
+  // 2. Coaches deliberate (in parallel). Each huddle streams as it completes.
+  emit("phase", { phase: "huddle" });
+  const offenseCoachP = callCoachAgent({ side: "offense", gs, play }).then((r) => {
+    emit("huddle", { side: "offense", team: off.name, ...r });
+    return r;
+  });
+  const defenseCoachP = callCoachAgent({ side: "defense", gs, defCall }).then((r) => {
+    emit("huddle", { side: "defense", team: def.name, ...r });
+    return r;
+  });
+  const [offenseCoach, defenseCoach] = await Promise.all([offenseCoachP, defenseCoachP]);
+
+  // 3. Snap — fire all player agents in parallel; stream each decision.
+  emit("phase", { phase: "snap" });
+
+  const makeTask = (role, team, assignmentMap, side, opponentFormation, coachMessage) => {
+    const player = byRole(team.players, role);
     if (!player) return null;
     const assignment =
-      play.assignments[role] || `play your ${role} responsibility on ${play.name}`;
-    return callPlayerAgent({
-      player,
-      assignment,
-      opponentFormation: def.formation, // offense sees defense formation only
-      gs,
-      side: "offense",
-    });
-  }).filter(Boolean);
+      assignmentMap[role] || `play your ${role} responsibility on ${play.name}`;
+    return callPlayerAgent({ player, assignment, opponentFormation, gs, side, coachMessage }).then(
+      (d) => {
+        emit("decision", d);
+        return d;
+      }
+    );
+  };
 
-  const defenseTasks = DEFENSE_ROLES.map((role) => {
-    const player = byRole(def.players, role);
-    if (!player) return null;
-    const assignment =
-      defCall.assignments[role] || `play your ${role} responsibility in ${defCall.name}`;
-    return callPlayerAgent({
-      player,
-      assignment,
-      opponentFormation: off.formation, // defense sees offense formation only
-      gs,
-      side: "defense",
-    });
-  }).filter(Boolean);
+  const offenseTasks = OFFENSE_ROLES.map((role) =>
+    makeTask(role, off, play.assignments, "offense", def.formation, offenseCoach.address)
+  ).filter(Boolean);
+  const defenseTasks = DEFENSE_ROLES.map((role) =>
+    makeTask(role, def, defCall.assignments, "defense", off.formation, defenseCoach.address)
+  ).filter(Boolean);
 
   const playerDecisions = await Promise.all([...offenseTasks, ...defenseTasks]);
 
-  // 3. Build the matchup list.
+  // 4. Build matchups + call the Judge.
   const matchups = buildMatchupList(gs);
-
-  // 4. Call the Judge with full context.
+  emit("phase", { phase: "judging" });
   const ruling = await callJudgeAgent(gs, matchups, playerDecisions);
+  emit("ruling", { matchups: ruling.matchups, playResult: ruling.playResult });
 
-  // 5. Apply the ruling to game state.
+  // 5. Apply the ruling.
   const log = applyRuling(gs, ruling);
+  const resultFieldPosition = clampField(preFieldPosition + (ruling.playResult.yardsGained || 0));
 
-  // 6/7. Fatigue + clock for everyone who was on the field.
-  decayFatigue([...off.players.filter((p) => OFFENSE_ROLES.includes(p.role)),
-    ...def.players.filter((p) => DEFENSE_ROLES.includes(p.role))]);
-  tickClock(gs);
+  // 6. Narrate the play.
+  emit("phase", { phase: "narrating" });
+  const narration = await callNarratorAgent({
+    gs,
+    situation: {
+      down: gs._pre?.down ?? gs.down,
+      yardsToGo: gs._pre?.yardsToGo ?? gs.yardsToGo,
+      fieldPosition: preFieldPosition,
+    },
+    play, defCall, offenseCoach, defenseCoach, playerDecisions, ruling, log,
+  });
+  emit("story", narration);
 
-  // 8. Assemble post-play film + history, return.
-  gs.postPlayFilm = buildFilm(gs, play, defCall, playerDecisions, ruling, offSide, defSide);
+  // 7. Fatigue + clock (timeout freezes the clock for one snap).
+  decayFatigue([
+    ...off.players.filter((p) => OFFENSE_ROLES.includes(p.role)),
+    ...def.players.filter((p) => DEFENSE_ROLES.includes(p.role)),
+  ]);
+  if (gs._freezeClock) gs._freezeClock = false;
+  else tickClock(gs);
+
+  // 8. Film + history.
+  gs.postPlayFilm = buildFilm(gs, play, defCall, offenseCoach, defenseCoach, playerDecisions, ruling, offSide, {
+    preFieldPosition,
+    resultFieldPosition,
+    story: narration.story,
+    headline: narration.headline,
+  });
 
   pushHistory(gs, {
-    down: gs.postPlayFilm.preDown,
-    yardsToGo: gs.postPlayFilm.preYardsToGo,
+    down: gs._pre?.down ?? gs.down,
+    yardsToGo: gs._pre?.yardsToGo ?? gs.yardsToGo,
     offense: off.abbr,
     play: play.name,
     defense: defCall.name,
     outcome: ruling.playResult.outcome,
     yardsGained: ruling.playResult.yardsGained,
-    summary: log || ruling.playResult.summary,
+    headline: narration.headline,
+    story: narration.story,
+    log,
     turnover: ruling.playResult.turnover?.occurred || false,
   });
 
+  emit("done", { state: gs, film: gs.postPlayFilm });
   return gs;
 }
+
+/**
+ * A timeout: the coach gathers the team for a strategic reset. Streams the
+ * huddle, decrements the timeout count, and freezes the clock for the next snap.
+ */
+export async function callTimeout(gs, side, emit = noop) {
+  const key = side === "offense" ? offenseKey(gs) : defenseKey(gs);
+  if (gs.timeouts[key] <= 0) throw new Error(`No timeouts remaining for ${key}.`);
+  gs.timeouts[key] -= 1;
+  gs._freezeClock = true;
+
+  emit("phase", { phase: "timeout" });
+  const coach = await callCoachAgent({ side, gs, isTimeout: true });
+  const team = gs.teams[key];
+  emit("timeout_huddle", { side, key, team: team.name, ...coach });
+
+  pushHistory(gs, {
+    down: gs.down,
+    yardsToGo: gs.yardsToGo,
+    offense: team.abbr,
+    play: "Timeout",
+    defense: "—",
+    outcome: "timeout",
+    yardsGained: 0,
+    headline: `Timeout — ${team.name}`,
+    story: coach.address,
+    log: `${team.name} calls timeout (${gs.timeouts[key]} left).`,
+    turnover: false,
+    isTimeout: true,
+  });
+
+  emit("done", { state: gs });
+  return gs;
+}
+
+const clampField = (x) => Math.max(1, Math.min(100, x));
 
 function applyRuling(gs, ruling) {
   const pr = ruling.playResult;
@@ -111,17 +181,14 @@ function applyRuling(gs, ruling) {
   let yards = Number.isFinite(pr.yardsGained) ? pr.yardsGained : 0;
   yards = Math.max(-20, Math.min(99, yards));
 
-  // stash pre-play down/distance for the film/history
   gs._pre = { down: downBefore, yardsToGo: distBefore };
 
-  // Turnover (INT / fumble) ruled by the Judge.
   if (pr.turnover?.occurred && pr.turnover.type !== "none") {
     return applyTurnover(gs, pr.turnover, fieldBefore + Math.max(0, yards));
   }
 
   let newField = fieldBefore + yards;
 
-  // Touchdown — first TD ends the game.
   if (newField >= 100) {
     gs.fieldPosition = 100;
     gs.score[gs.possession] += 7; // auto-PAT
@@ -130,10 +197,9 @@ function applyRuling(gs, ruling) {
     return `TOUCHDOWN — ${gs.teams[gs.possession].name}! ${pr.summary}`;
   }
 
-  if (newField < 1) newField = 1; // pinned deep; no safety modeling in v1
+  if (newField < 1) newField = 1;
   gs.fieldPosition = newField;
 
-  // Down & distance.
   if (yards >= gs.yardsToGo) {
     gs.down = 1;
     gs.yardsToGo = 10;
@@ -154,27 +220,20 @@ function applyRuling(gs, ruling) {
 
 function decayFatigue(players) {
   for (const p of players) {
-    const drop = 3 + Math.floor(Math.random() * 4); // 3-6 per play
+    const drop = 3 + Math.floor(Math.random() * 4);
     p.fatigue = Math.max(0, p.fatigue - drop);
   }
 }
 
-function buildFilm(gs, play, defCall, playerDecisions, ruling, offSide, defSide) {
+function buildFilm(gs, play, defCall, offenseCoach, defenseCoach, playerDecisions, ruling, offSide, extra) {
   const offNames = new Set(gs.teams[offSide].players.map((p) => p.name));
 
-  // Map each Judge matchup ruling to a winning side for the field highlight.
   const matchupResults = ruling.matchups.map((m) => {
     let winnerSide = "neutral";
     if (m.winner && m.winner !== "neutral") {
       winnerSide = offNames.has(m.winner) ? "offense" : "defense";
     }
-    return {
-      players: m.players,
-      context: m.context,
-      ruling: m.ruling,
-      winner: m.winner,
-      winnerSide,
-    };
+    return { players: m.players, context: m.context, ruling: m.ruling, winner: m.winner, winnerSide };
   });
 
   const decisionsBySide = (side) =>
@@ -189,6 +248,8 @@ function buildFilm(gs, play, defCall, playerDecisions, ruling, offSide, defSide)
     offenseFormation: play.formation,
     defenseFormation: defCall.formation,
     defenseCoverage: defCall.coverage,
+    offenseCoach,
+    defenseCoach,
     offense: decisionsBySide("offense"),
     defense: decisionsBySide("defense"),
     matchups: matchupResults,
@@ -197,5 +258,9 @@ function buildFilm(gs, play, defCall, playerDecisions, ruling, offSide, defSide)
     summary: ruling.playResult.summary,
     preDown: gs._pre?.down ?? gs.down,
     preYardsToGo: gs._pre?.yardsToGo ?? gs.yardsToGo,
+    preFieldPosition: extra.preFieldPosition,
+    resultFieldPosition: extra.resultFieldPosition,
+    story: extra.story,
+    headline: extra.headline,
   };
 }

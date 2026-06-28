@@ -4,7 +4,7 @@ import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import { createGameState } from "./engine/gameState.js";
-import { resolvePlay } from "./engine/gameLoop.js";
+import { resolvePlay, callTimeout } from "./engine/gameLoop.js";
 import { enrichGameTeams } from "./data/youcom.js";
 import { OFFENSE_PLAYBOOK, DEFENSE_PLAYBOOK } from "./data/playbooks.js";
 import { TEAM_IDS, getTeam } from "./data/teams.js";
@@ -55,19 +55,52 @@ app.get("/api/state/:gameId", (req, res) => {
   res.json({ state: gs });
 });
 
-// Resolve one play.
+// NDJSON streaming helper: write one JSON object per line so the client can
+// react to each agent event in real time.
+function streamSetup(res) {
+  res.setHeader("Content-Type", "application/x-ndjson");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("X-Accel-Buffering", "no");
+  return (type, payload) => {
+    res.write(JSON.stringify({ type, ...payload }) + "\n");
+  };
+}
+
+// Resolve one play — streams huddles, decisions, ruling, and the narrated story.
 app.post("/api/play", async (req, res) => {
   const { gameId, offense, defense } = req.body || {};
   const gs = games.get(gameId);
   if (!gs) return res.status(404).json({ error: "Game not found" });
   if (gs.winner) return res.status(409).json({ error: "Game is over", state: gs });
 
+  const emit = streamSetup(res);
   try {
-    await resolvePlay(gs, { offense, defense });
-    res.json({ state: gs, film: gs.postPlayFilm });
+    await resolvePlay(gs, { offense, defense }, emit);
+    res.end();
   } catch (err) {
     console.error("Play resolution failed:", err);
-    res.status(500).json({ error: err.message });
+    emit("error", { error: err.message });
+    res.end();
+  }
+});
+
+// Call a timeout — streams the coach's strategic huddle.
+app.post("/api/timeout", async (req, res) => {
+  const { gameId, side } = req.body || {};
+  const gs = games.get(gameId);
+  if (!gs) return res.status(404).json({ error: "Game not found" });
+  if (gs.winner) return res.status(409).json({ error: "Game is over", state: gs });
+  if (side !== "offense" && side !== "defense") {
+    return res.status(400).json({ error: "side must be 'offense' or 'defense'" });
+  }
+
+  const emit = streamSetup(res);
+  try {
+    await callTimeout(gs, side, emit);
+    res.end();
+  } catch (err) {
+    emit("error", { error: err.message });
+    res.end();
   }
 });
 

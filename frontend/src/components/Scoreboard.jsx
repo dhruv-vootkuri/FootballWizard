@@ -7,13 +7,15 @@ export default function Scoreboard({ state }) {
       {state && (
         <div className="score">
           <div className={`team-score ${state.possession === "away" ? "poss" : ""}`}>
-            <span className="name">{away.name}</span>
+            <span className="name">{away.name}{state.possession === "away" ? " ●" : ""}</span>
             <span className="pts">{state.score.away}</span>
+            <span className="to">⏱{state.timeouts?.away ?? 3}</span>
           </div>
           <span style={{ color: "var(--line)" }}>—</span>
           <div className={`team-score ${state.possession === "home" ? "poss" : ""}`}>
+            <span className="to">⏱{state.timeouts?.home ?? 3}</span>
             <span className="pts">{state.score.home}</span>
-            <span className="name">{home.name}</span>
+            <span className="name">{state.possession === "home" ? "● " : ""}{home.name}</span>
           </div>
           <div className="clock">
             Q<b>{state.quarter}</b> &nbsp; <b>{state.clock}</b>
