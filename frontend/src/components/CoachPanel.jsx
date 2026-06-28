@@ -41,7 +41,7 @@ export default function CoachPanel({
         <div className="field-group">
           <label>{selectedPlay.formation} · {selectedPlay.personnel} · {selectedPlay.playType}</label>
           <input className="coach-msg" value={coachOff} onChange={(e) => setCoachOff(e.target.value)}
-            placeholder="Say something to your offense (optional)" disabled={lock} />
+            placeholder="Coach's command — overrides the play (optional)" disabled={lock} />
         </div>
       </div>
 
@@ -59,7 +59,7 @@ export default function CoachPanel({
         <div className="field-group">
           <label>{selectedDef.formation} (coverage hidden from offense)</label>
           <input className="coach-msg" value={coachDef} onChange={(e) => setCoachDef(e.target.value)}
-            placeholder="Say something to your defense (optional)" disabled={lock} />
+            placeholder="Coach's command — overrides the play (optional)" disabled={lock} />
         </div>
       </div>
 

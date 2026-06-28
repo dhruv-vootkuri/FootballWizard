@@ -100,7 +100,7 @@ app.post("/api/snap", async (req, res) => {
     const defenseTasks = DEFENSE_ROLES.map((r) => task(def.players.find((p) => p.role === r), "defense", play.formation, defMsg));
     const decisions = await Promise.all([...offenseTasks, ...defenseTasks]);
 
-    initLivePlay(gs, play, defCall, decisions);
+    initLivePlay(gs, play, defCall, decisions, { offense: offMsg, defense: defMsg });
     emit("snap_ready", { livePlay: gs.livePlay, state: gs });
     res.end();
   } catch (err) {
@@ -110,15 +110,16 @@ app.post("/api/snap", async (req, res) => {
   }
 });
 
-// Resolve the next important event of the current play.
+// Resolve the next important event of the current play. An optional `command`
+// is a coach's audible for this moment (authoritative — overrides the play).
 app.post("/api/step", async (req, res) => {
-  const { gameId } = req.body || {};
+  const { gameId, command } = req.body || {};
   const gs = games.get(gameId);
   if (!gs) return res.status(404).json({ error: "Game not found" });
   if (!gs.livePlay || !gs.livePlay.active) return res.status(409).json({ error: "No active play" });
 
   try {
-    const lp = await stepLivePlay(gs);
+    const lp = await stepLivePlay(gs, command);
     res.json({ livePlay: lp, state: gs });
   } catch (err) {
     console.error("Step failed:", err);

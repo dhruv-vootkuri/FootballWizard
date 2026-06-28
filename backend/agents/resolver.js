@@ -78,11 +78,18 @@ function historyBlock(lp) {
   return lp.beats.map((b, i) => `${i}. [${b.label}] ${b.narration}`).join("\n");
 }
 
-export async function callResolverAgent(lp, gs, forceEnd) {
+export async function callResolverAgent(lp, gs, forceEnd, command = "") {
+  const cm = lp.coachMessages || { offense: "", defense: "" };
+  const coachBlock = `COACH'S CALLS — THESE ARE AUTHORITATIVE AND OVERRIDE THE SCRIPTED PLAY. The human head coaches command their teams; resolve the play so it OBEYS these calls, even when they deviate from "${lp.playName}". If a coach's call conflicts with the called play, FOLLOW THE COACH.
+- Offense head coach's standing order: ${cm.offense ? `"${cm.offense}"` : "(none — run the called play as designed)"}
+- Defense head coach's standing order: ${cm.defense ? `"${cm.defense}"` : "(none — run the called defense as designed)"}${command ? `\n- COACH'S AUDIBLE FOR THIS EXACT MOMENT (highest priority — resolve THIS event to carry it out): "${command}"` : ""}`;
+
   const prompt = `You are the referee/director of a single football play, resolving it ONE EVENT AT A TIME. You do not simulate physics; you reason about what realistically happens next given these specific players, their physical ratings, fatigue, current field positions, and what has happened so far.
 
 PLAY: ${lp.playName} (${lp.playType}) by the offense.
 DEFENSE: ${lp.defName} — coverage: ${lp.coverage}.
+
+${coachBlock}
 DOWN & DISTANCE: ${gs.down} & ${gs.yardsToGo}. Line of scrimmage at x=${lp.losYards}; first down at x=${lp.firstDownYards}. The offense attacks toward x=100.
 Ball is at x=${lp.ballYards}, carried by: ${lp.ballCarrier}.
 
@@ -92,12 +99,12 @@ ${stateBlock(lp)}
 WHAT HAS HAPPENED SO FAR (most recent last):
 ${historyBlock(lp)}
 
-Determine the SINGLE NEXT important event — the next thing that meaningfully changes the play. Examples: the QB completes the handoff; a specific lineman wins or loses his block; a defender sheds a block and pressures; the QB throws to a target; a receiver wins/loses at the catch point; a ball carrier breaks a tackle or is tackled; a fumble or interception; crossing the goal line. Resolve exactly ONE such event, grounded in the players' ratings and fatigue.
+Determine the SINGLE NEXT important event — the next thing that meaningfully changes the play. Examples: the QB completes the handoff; a specific lineman wins or loses his block; a defender sheds a block and pressures; the QB throws to a target; a receiver wins/loses at the catch point; a ball carrier breaks a tackle or is tackled; a fumble or interception; crossing the goal line. Resolve exactly ONE such event, grounded in the players' ratings and fatigue — AND in the coach's calls above, which take precedence over the scripted play.
 
 Then:
 - Move ONLY the players whose position changes for this event (give new x in 0-100 and lane 0..1). Ball carriers advance toward x=100; blockers/defenders shift to where the action is. Keep movements realistic and incremental.
 - Update the minds (thoughtUpdates) of the players directly involved in THIS event — one first-person sentence each. These are shown only when a user hovers a player; keep them out of the narration.
-- "narration" must be FACTUAL play-by-play of what just happened (no inner monologue).
+- "narration" must be FACTUAL play-by-play of what just happened (no inner monologue). IMPORTANT: weave the coach's call into the story — make it clear in the narration how the head coach's order/audible is driving what unfolds (e.g. "Heeding the coach's call to attack the edge, ..."). The coach's decisions must be visible in the play-by-play, not just the player execution.
 - Set ballYards to the ball's new x; ballCarrier to the role with the ball (or "none" if the ball is in the air or loose).
 - If the play concludes on THIS event (tackle, incompletion, score, turnover, or out of bounds), set playOver=true, set yardsGained = net yards from the line of scrimmage (x=${lp.losYards}), fill turnover, and set the outcome to the one that matches what happened: "complete" (caught pass), "incomplete" (uncaught pass), "sack" (QB tackled behind the line), "run_gain"/"run_stuffed" (runs), "interception"/"fumble" (turnovers), "touchdown" (ball crosses the goal line). Otherwise playOver=false, outcome="in_progress", turnover.occurred=false.
 ${forceEnd ? "\nThis play has gone on long enough — CONCLUDE it on this event (playOver=true with a final outcome)." : ""}

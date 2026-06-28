@@ -22,6 +22,7 @@ export default function App() {
   const [defenseCallId, setDefenseCallId] = useState("");
   const [coachOff, setCoachOff] = useState("");
   const [coachDef, setCoachDef] = useState("");
+  const [command, setCommand] = useState(""); // mid-play coach audible
 
   const [reads, setReads] = useState([]);
   const [snapping, setSnapping] = useState(false);
@@ -66,11 +67,13 @@ export default function App() {
   async function resolveStep() {
     if (!state || !playActive || stepping) return;
     setError(null); setStepping(true);
+    const cmd = command;
     try {
-      const res = await api.step(state.gameId);
+      const res = await api.step(state.gameId, cmd);
       setLivePlay(res.livePlay);
       setState(res.state);
       setCurrentBeat(res.livePlay.beats.length - 1);
+      setCommand(""); // consume the audible
     } catch (e) { setError(e.message); } finally { setStepping(false); }
   }
 
@@ -140,6 +143,16 @@ export default function App() {
           {error && <div className="error-bar">{error}</div>}
 
           <FieldView key={playKey} livePlay={livePlay} currentBeat={currentBeat} state={state} />
+
+          {playActive && (
+            <div className="command-bar">
+              <span className="cmd-label">📣 Coach</span>
+              <input className="coach-cmd" value={command} onChange={(e) => setCommand(e.target.value)}
+                placeholder="Call an audible — overrides the play (optional), then hit Resolve"
+                disabled={stepping}
+                onKeyDown={(e) => { if (e.key === "Enter" && !stepping) next(); }} />
+            </div>
+          )}
 
           {livePlay && (
             <div className="field-controls">

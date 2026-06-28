@@ -28,7 +28,10 @@ export default function PlayBeats({ livePlay, currentBeat, onSelect, onNext, onP
           <button key={i} className={`beat-card ${i === currentBeat ? "active" : ""} ${i < currentBeat ? "seen" : ""}`}
             onClick={() => onSelect(i)}>
             <span className="bc-idx">{i + 1}</span>
-            <span className="bc-label">{b.label}</span>
+            <span className="bc-label">
+              {b.label}
+              {b.coachCall && <span className="bc-coach">📣 {b.coachCall}</span>}
+            </span>
           </button>
         ))}
         {!over && <div className="beat-pending">…the play is still unfolding</div>}

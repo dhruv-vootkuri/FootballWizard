@@ -37,12 +37,12 @@ function snapshot(playersMap) {
   return out;
 }
 
-function frame(label, narration, ballYards, ballCarrier, playersMap) {
-  return { label, narration, ballYards, ballCarrier, players: snapshot(playersMap) };
+function frame(label, narration, ballYards, ballCarrier, playersMap, coachCall = null) {
+  return { label, narration, ballYards, ballCarrier, coachCall, players: snapshot(playersMap) };
 }
 
 /** Initialize the live play. preSnapDecisions: array of {role, decision, ...}. */
-export function initLivePlay(gs, play, defCall, preSnapDecisions) {
+export function initLivePlay(gs, play, defCall, preSnapDecisions, coachMessages = { offense: "", defense: "" }) {
   const offSide = offenseKey(gs);
   const defSide = defenseKey(gs);
   const off = gs.teams[offSide];
@@ -85,6 +85,8 @@ export function initLivePlay(gs, play, defCall, preSnapDecisions) {
     playType: play.playType,
     defName: defCall.name,
     coverage: defCall.coverage,
+    coachMessages: { offense: coachMessages.offense || "", defense: coachMessages.defense || "" },
+    lastCommand: null,
     losYards: los,
     firstDownYards: firstDown,
     ballYards: los,
@@ -97,18 +99,24 @@ export function initLivePlay(gs, play, defCall, preSnapDecisions) {
   return gs.livePlay;
 }
 
-/** Resolve the next important event. Returns the updated livePlay. */
-export async function stepLivePlay(gs) {
+/**
+ * Resolve the next important event. An optional `command` is a coach's audible
+ * for THIS moment — authoritative, it overrides the scripted play.
+ * Returns the updated livePlay.
+ */
+export async function stepLivePlay(gs, command = "") {
   const lp = gs.livePlay;
   if (!lp || !lp.active) throw new Error("No active play to resolve.");
   if (lp.over) throw new Error("This play is already over.");
 
+  const cmd = (command || "").trim();
+  lp.lastCommand = cmd || null;
   lp.stepCount += 1;
   const forceEnd = lp.stepCount >= MAX_STEPS;
 
   let out;
   try {
-    out = await callResolverAgent(lp, gs, forceEnd);
+    out = await callResolverAgent(lp, gs, forceEnd, cmd);
   } catch (err) {
     // Resolver error → fail safe: dead ball where it sits, no fabricated gain.
     out = {
@@ -142,7 +150,7 @@ export async function stepLivePlay(gs) {
     if (!out.turnover) out.turnover = { occurred: false, type: "none", recoveredBy: "" };
   }
 
-  lp.beats.push(frame(out.label, out.narration, lp.ballYards, lp.ballCarrier, lp.players));
+  lp.beats.push(frame(out.label, out.narration, lp.ballYards, lp.ballCarrier, lp.players, cmd || null));
 
   if (out.playOver) finalizePlay(gs, lp, out);
   return lp;

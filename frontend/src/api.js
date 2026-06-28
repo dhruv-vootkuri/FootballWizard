@@ -40,6 +40,6 @@ export const api = {
   newGame: (home, away) => postJSON("/game", { home, away }),
   snap: (gameId, offense, defense, coachMessages, onEvent) =>
     stream("/snap", { gameId, offense, defense, coachMessages }, onEvent),
-  step: (gameId) => postJSON("/step", { gameId }),
+  step: (gameId, command) => postJSON("/step", { gameId, command }),
   timeout: (gameId, side) => postJSON("/timeout", { gameId, side }),
 };

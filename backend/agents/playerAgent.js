@@ -18,7 +18,7 @@ const PLAYER_SCHEMA = {
 
 function buildPrompt({ player, teamName, side, assignment, opponentFormation, gs, coachMessage }) {
   const coachLine = coachMessage
-    ? `\nYour head coach (the human running your team) told you in the huddle: "${coachMessage}"\n`
+    ? `\nYour head coach (the human running your team) gave a DIRECT ORDER that OVERRIDES the called play — obey it even if it changes your assignment: "${coachMessage}"\n`
     : "";
   return `You are ${player.name} (#${player.number}), a ${player.position} on ${side} for the ${teamName}.
 
@@ -32,7 +32,7 @@ What you see across the line — the opponent's formation: ${opponentFormation}
 
 Situation: ${gs.down} & ${gs.yardsToGo}, ball on the ${gs.fieldPosition}.
 
-In ONE sentence, say what you are thinking and how you'll execute your assignment given your abilities and what you see. Be specific and in first person.
+In ONE sentence, say what you are thinking and how you'll execute — following your coach's order above when it overrides your assignment — given your abilities and what you see. Be specific and in first person.
 
 Output JSON only: { "decision": "one first-person sentence", "confidence": 0-100 integer }`;
 }
