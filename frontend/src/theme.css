@@ -1,0 +1,316 @@
+/* Gridiron Council — war-room visual system.
+   Near-black bg, electric amber accent, white-on-dark-green field.
+   Monospace for the tactical log/stats, sans for UI labels. No gradients/glow. */
+
+:root {
+  --bg: #0a0e1a;
+  --bg-panel: #0f1422;
+  --bg-elev: #141a2b;
+  --line: #232a3d;
+  --amber: #f5a623;
+  --amber-dim: #8a6320;
+  --white: #e8ecf4;
+  --muted: #7c869c;
+  --field-green: #1a3a2a;
+  --field-line: #e8ecf4;
+  --win-green: #3fb950;
+  --loss-red: #f85149;
+  --mono: "SF Mono", "JetBrains Mono", "Menlo", "Consolas", monospace;
+  --sans: "Inter", "Helvetica Neue", Arial, sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--white);
+  font-family: var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: var(--sans);
+  cursor: pointer;
+}
+
+/* ---------- App shell ---------- */
+.app {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  height: 100vh;
+  max-width: 1500px;
+  margin: 0 auto;
+}
+
+/* ---------- Header / scoreboard ---------- */
+.scoreboard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 22px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-panel);
+}
+.scoreboard .brand {
+  font-family: var(--mono);
+  letter-spacing: 0.22em;
+  font-size: 13px;
+  color: var(--amber);
+  text-transform: uppercase;
+}
+.scoreboard .score {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-family: var(--mono);
+}
+.scoreboard .team-score {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.scoreboard .team-score .name { font-size: 13px; color: var(--muted); }
+.scoreboard .team-score.poss .name { color: var(--white); }
+.scoreboard .team-score .pts { font-size: 30px; font-weight: 700; }
+.scoreboard .clock {
+  font-size: 13px;
+  color: var(--muted);
+  border-left: 1px solid var(--line);
+  padding-left: 18px;
+}
+.scoreboard .clock b { color: var(--white); }
+
+/* ---------- Main split ---------- */
+.main {
+  display: grid;
+  grid-template-columns: 1fr 380px;
+  gap: 0;
+  min-height: 0;
+}
+.field-pane {
+  padding: 18px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+}
+.side-pane {
+  border-left: 1px solid var(--line);
+  background: var(--bg-panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---------- Down/distance strip ---------- */
+.situation {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-family: var(--mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+.situation b { color: var(--amber); }
+.situation .dot { color: var(--line); }
+
+/* ---------- Field ---------- */
+.field-wrap { width: 100%; }
+.field-svg { width: 100%; height: auto; display: block; }
+
+/* route reveal animation: staggered fade-in, then freeze */
+@keyframes routeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.route { animation: routeIn 0.5s ease forwards; }
+
+.legend {
+  display: flex;
+  gap: 16px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.legend .swatch {
+  display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+  vertical-align: middle; border-radius: 2px;
+}
+
+/* ---------- Play log + film (side) ---------- */
+.section-title {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 12px 16px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.play-log {
+  flex: 1 1 50%;
+  overflow: auto;
+  padding: 4px 0 10px;
+}
+.log-row {
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.log-row .head { color: var(--amber); }
+.log-row .head .def { color: var(--muted); }
+.log-row .body { color: var(--white); margin-top: 3px; line-height: 1.4; }
+.log-row.turnover .body { color: var(--loss-red); }
+.log-empty { padding: 14px 16px; color: var(--muted); font-size: 12px; font-family: var(--mono); }
+
+.film {
+  flex: 1 1 50%;
+  border-top: 1px solid var(--line);
+  overflow: auto;
+  min-height: 0;
+}
+.film .matchup {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+.film .matchup .vs { color: var(--white); }
+.film .matchup .ruling { color: var(--muted); margin-top: 2px; line-height: 1.4; }
+.film .matchup .tag {
+  font-size: 10px; padding: 1px 6px; border-radius: 3px; margin-left: 6px;
+}
+.film .matchup .tag.offense { background: rgba(63,185,80,0.18); color: var(--win-green); }
+.film .matchup .tag.defense { background: rgba(248,81,73,0.18); color: var(--loss-red); }
+.film .matchup .tag.neutral { background: var(--line); color: var(--muted); }
+
+/* ---------- Coach panel ---------- */
+.coach-panel {
+  border-top: 1px solid var(--line);
+  background: var(--bg-panel);
+  padding: 14px 22px;
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 22px;
+  align-items: end;
+}
+.coach-col .title {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber);
+  margin-bottom: 10px;
+}
+.coach-col.defense .title { color: var(--white); }
+.field-group { margin-bottom: 8px; }
+.field-group label {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.field-group select {
+  width: 100%;
+  background: var(--bg-elev);
+  color: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 8px 10px;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.field-group .static {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.actions { display: flex; flex-direction: column; gap: 10px; }
+.btn {
+  border: 1px solid var(--line);
+  background: var(--bg-elev);
+  color: var(--white);
+  padding: 10px 16px;
+  border-radius: 4px;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+}
+.btn.primary {
+  background: var(--amber);
+  color: #1a1205;
+  border-color: var(--amber);
+  font-weight: 700;
+}
+.btn.primary:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn.ghost { color: var(--muted); }
+
+/* ---------- Agent status ---------- */
+.agent-status { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.agent-pill {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.agent-pill .nm { color: var(--white); }
+.fatigue-bar {
+  width: 42px; height: 5px; background: var(--line); border-radius: 3px; overflow: hidden;
+}
+.fatigue-bar > span { display: block; height: 100%; background: var(--amber); }
+.fatigue-bar > span.low { background: var(--loss-red); }
+
+/* ---------- Overlays ---------- */
+.overlay {
+  position: fixed; inset: 0;
+  background: rgba(6,9,16,0.86);
+  display: flex; align-items: center; justify-content: center;
+  z-index: 50;
+}
+.overlay .card {
+  background: var(--bg-elev);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 34px 40px;
+  text-align: center;
+  max-width: 460px;
+}
+.overlay .card h1 {
+  font-family: var(--mono);
+  letter-spacing: 0.2em;
+  color: var(--amber);
+  text-transform: uppercase;
+  font-size: 16px;
+  margin: 0 0 6px;
+}
+.overlay .card .winner { font-size: 30px; font-weight: 800; margin: 12px 0; }
+.overlay .card p { color: var(--muted); font-family: var(--mono); font-size: 12px; line-height: 1.5; }
+
+.resolving {
+  font-family: var(--mono); font-size: 12px; color: var(--amber);
+  letter-spacing: 0.1em;
+}
+.error-bar {
+  background: rgba(248,81,73,0.12);
+  color: var(--loss-red);
+  font-family: var(--mono);
+  font-size: 12px;
+  padding: 8px 16px;
+  border: 1px solid rgba(248,81,73,0.3);
+  border-radius: 4px;
+}
+.start-screen {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; height: 100%; text-align: center;
+}
+.start-screen h2 { font-family: var(--mono); letter-spacing: 0.2em; color: var(--amber); text-transform: uppercase; }
+.start-screen p { color: var(--muted); font-family: var(--mono); font-size: 13px; max-width: 520px; line-height: 1.6; }
