@@ -1,32 +1,30 @@
-// The play as a clickable timeline. You start at "The ball snaps." and click
-// "Resolve Next" to determine the next important event; already-resolved beats
-// are scrubbable. Player thoughts on the field update with each beat.
-export default function PlayBeats({ livePlay, currentBeat, onSelect, onNext, onPrev, stepping }) {
+// The play as a timeline. The down runs to completion on its own in real time;
+// each resolved event appears here as it happens. Once the play is over you can
+// click any beat to scrub the field back to that moment.
+export default function PlayBeats({ livePlay, currentBeat, onSelect, running }) {
   if (!livePlay) {
-    return <div className="log-empty">Snap a play, then resolve it one event at a time.</div>;
+    return <div className="log-empty">Snap a play and watch it unfold.</div>;
   }
   const beats = livePlay.beats;
   const over = livePlay.over;
   const at = beats[currentBeat] || beats[0];
-  const atLatest = currentBeat >= beats.length - 1;
-
-  const nextLabel = stepping ? "Resolving…" : atLatest ? (over ? "Play over" : "Resolve Next ▶") : "Next ▶";
-  const nextDisabled = stepping || (atLatest && over);
+  const scrubable = over && !running && typeof onSelect === "function";
 
   return (
     <div className="play-beats">
       <div className="beat-narration">{at.narration}</div>
 
       <div className="beat-controls">
-        <button className="btn ghost step" disabled={currentBeat === 0 || stepping} onClick={onPrev}>◀ Prev</button>
-        <span className="beat-count">{currentBeat + 1} / {beats.length}{!over ? "…" : ""}</span>
-        <button className={`btn ${atLatest && !over ? "primary" : ""} step`} disabled={nextDisabled} onClick={onNext}>{nextLabel}</button>
+        <span className="beat-count">
+          {currentBeat + 1} / {beats.length}
+          {running ? " · live…" : over ? "" : "…"}
+        </span>
       </div>
 
       <div className="beat-cards">
         {beats.map((b, i) => (
           <button key={i} className={`beat-card ${i === currentBeat ? "active" : ""} ${i < currentBeat ? "seen" : ""}`}
-            onClick={() => onSelect(i)}>
+            disabled={!scrubable} onClick={() => scrubable && onSelect(i)}>
             <span className="bc-idx">{i + 1}</span>
             <span className="bc-label">
               {b.label}
@@ -34,7 +32,7 @@ export default function PlayBeats({ livePlay, currentBeat, onSelect, onNext, onP
             </span>
           </button>
         ))}
-        {!over && <div className="beat-pending">…the play is still unfolding</div>}
+        {running && <div className="beat-pending">…the play is still unfolding</div>}
       </div>
     </div>
   );

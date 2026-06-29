@@ -77,12 +77,38 @@ function clone(team) {
   return JSON.parse(JSON.stringify(team));
 }
 
+// Position-based physical baselines (real-world averages). You.com enrichment
+// overrides these with each player's ACTUAL measurables; this is the fallback so
+// the game always has plausible bodies to reason over. Units: in, lb, sec, in.
+const PHYSICAL_BY_POSITION = {
+  QB: { height_in: 75, weight_lb: 225, age: 27, forty: 4.8, vertical_in: 30 },
+  RB: { height_in: 70, weight_lb: 215, age: 25, forty: 4.5, vertical_in: 36 },
+  WR: { height_in: 73, weight_lb: 200, age: 26, forty: 4.45, vertical_in: 36 },
+  TE: { height_in: 77, weight_lb: 250, age: 27, forty: 4.7, vertical_in: 33 },
+  OT: { height_in: 78, weight_lb: 315, age: 27, forty: 5.2, vertical_in: 28 },
+  OG: { height_in: 76, weight_lb: 315, age: 27, forty: 5.3, vertical_in: 27 },
+  C: { height_in: 75, weight_lb: 305, age: 28, forty: 5.3, vertical_in: 27 },
+  DE: { height_in: 76, weight_lb: 265, age: 26, forty: 4.8, vertical_in: 33 },
+  DT: { height_in: 75, weight_lb: 305, age: 27, forty: 5.1, vertical_in: 29 },
+  LB: { height_in: 74, weight_lb: 240, age: 26, forty: 4.65, vertical_in: 34 },
+  CB: { height_in: 71, weight_lb: 195, age: 26, forty: 4.45, vertical_in: 37 },
+  S: { height_in: 72, weight_lb: 205, age: 26, forty: 4.5, vertical_in: 36 },
+};
+
+export function defaultPhysical(position) {
+  return { ...(PHYSICAL_BY_POSITION[position] || PHYSICAL_BY_POSITION.WR) };
+}
+
 export const TEAM_IDS = ["chiefs", "bills"];
 
 export function getTeam(id) {
-  if (id === "chiefs") return clone(CHIEFS);
-  if (id === "bills") return clone(BILLS);
-  throw new Error(`Unknown team id: ${id}`);
+  let team;
+  if (id === "chiefs") team = clone(CHIEFS);
+  else if (id === "bills") team = clone(BILLS);
+  else throw new Error(`Unknown team id: ${id}`);
+  // Attach baseline physicals; You.com merges real measurables over these.
+  for (const p of team.players) p.physical = defaultPhysical(p.position);
+  return team;
 }
 
 export const OFFENSE_ROLES = ["QB", "RB", "WR1", "WR2", "WR3", "TE", "LT", "LG", "C", "RG", "RT"];

@@ -50,6 +50,80 @@ async function searchYouCom(query) {
     .join("\n");
 }
 
+const PHYSICAL_SCHEMA = {
+  type: "object",
+  properties: {
+    players: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          height_in: { type: "integer" }, // total inches (e.g. 6'2" = 74)
+          weight_lb: { type: "integer" },
+          age: { type: "integer" },
+          forty: { type: "number" }, // 40-yard dash seconds
+          vertical_in: { type: "integer" },
+        },
+        required: ["name", "height_in", "weight_lb", "age", "forty", "vertical_in"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["players"],
+  additionalProperties: false,
+};
+
+// Pull each player's REAL physical measurables. Covers all 22 (not just skill).
+async function enrichPhysical(team) {
+  const names = team.players.map((p) => `${p.name} (${p.position})`).join(", ");
+  const query = `${team.name} NFL 2024 roster height weight age 40-yard dash vertical jump combine measurables: ${names}`;
+  const context = await searchYouCom(query);
+
+  const roster = team.players.map((p) => `${p.name} (${p.position})`).join("\n");
+  const prompt = `You are extracting REAL physical measurables for these NFL players from web search results.
+Players:
+${roster}
+
+Search results:
+${context}
+
+For EVERY player above, return their physical measurables: height_in (total inches, e.g. 6'2" = 74), weight_lb, age (in 2024), forty (40-yard dash in seconds, e.g. 4.45), vertical_in. Use the real values where the search reveals them. If a specific value is not in the results, give an accurate best estimate from the player's known profile and position — never omit a player. Output JSON only.`;
+
+  const out = await callClaudeJSON(prompt, PHYSICAL_SCHEMA, { maxTokens: 2200 });
+  applyPhysical(team, out.players);
+}
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || lo)));
+
+function applyPhysical(team, players) {
+  for (const entry of players) {
+    const player = team.players.find((p) => p.name === entry.name);
+    if (!player) continue;
+    player.physical = {
+      height_in: clamp(entry.height_in, 60, 84),
+      weight_lb: clamp(entry.weight_lb, 150, 400),
+      age: clamp(entry.age, 20, 45),
+      forty: Math.max(4.2, Math.min(6.0, Number(entry.forty) || player.physical.forty)),
+      vertical_in: clamp(entry.vertical_in, 18, 48),
+    };
+  }
+}
+
+// Fallback when the You.com Search API is unavailable: ask Claude to supply each
+// player's REAL measurables from its own knowledge — far more accurate than the
+// generic position baselines, and it needs no external service.
+export async function enrichPhysicalFromKnowledge(team) {
+  const roster = team.players.map((p) => `${p.name} (${p.position}, #${p.number})`).join("\n");
+  const prompt = `Provide the REAL physical measurables for each of these ${team.name} NFL players, from your knowledge of the league.
+Players:
+${roster}
+
+For EVERY player return: height_in (total inches, e.g. 6'2" = 74), weight_lb, age (as of the 2024 season), forty (40-yard dash in seconds, e.g. 4.45), vertical_in. Use the player's actual listed measurements; where a combine number isn't known, give an accurate estimate consistent with how he plays. Never omit a player. Output JSON only.`;
+  const out = await callClaudeJSON(prompt, PHYSICAL_SCHEMA, { maxTokens: 2200 });
+  applyPhysical(team, out.players);
+}
+
 async function enrichTeam(team) {
   const skill = team.players.filter((p) =>
     ["QB", "RB", "WR", "TE"].includes(p.position)
@@ -89,13 +163,29 @@ For each player, return integer overrides (0-100) ONLY for the stat keys listed 
  * @returns {Promise<{enriched:boolean, error?:string}>}
  */
 export async function enrichGameTeams(gs) {
-  if (process.env.USE_YOUCOM !== "true" || !process.env.YOUCOM_API_KEY) {
-    return { enriched: false };
+  // 1) Preferred: You.com Search → gameplay ratings + physical measurables.
+  if (process.env.USE_YOUCOM === "true" && process.env.YOUCOM_API_KEY) {
+    try {
+      await Promise.all([
+        enrichTeam(gs.teams.home),
+        enrichTeam(gs.teams.away),
+        enrichPhysical(gs.teams.home),
+        enrichPhysical(gs.teams.away),
+      ]);
+      return { enriched: true, source: "you.com" };
+    } catch (err) {
+      console.warn("You.com enrichment failed, falling back to Claude knowledge:", err.message);
+    }
   }
+  // 2) Fallback: Claude fills REAL measurables from its own knowledge.
   try {
-    await Promise.all([enrichTeam(gs.teams.home), enrichTeam(gs.teams.away)]);
-    return { enriched: true };
+    await Promise.all([
+      enrichPhysicalFromKnowledge(gs.teams.home),
+      enrichPhysicalFromKnowledge(gs.teams.away),
+    ]);
+    return { enriched: true, source: "claude" };
   } catch (err) {
-    return { enriched: false, error: err.message };
+    // 3) Last resort: the position baselines already on each player.
+    return { enriched: false, source: "hardcoded", error: err.message };
   }
 }

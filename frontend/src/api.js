@@ -41,5 +41,6 @@ export const api = {
   snap: (gameId, offense, defense, coachMessages, onEvent) =>
     stream("/snap", { gameId, offense, defense, coachMessages }, onEvent),
   step: (gameId, command) => postJSON("/step", { gameId, command }),
+  run: (gameId, onEvent) => stream("/run", { gameId }, onEvent),
   timeout: (gameId, side) => postJSON("/timeout", { gameId, side }),
 };

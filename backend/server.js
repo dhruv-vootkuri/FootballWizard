@@ -43,7 +43,7 @@ app.post("/api/game", async (req, res) => {
     const gs = createGameState(home, away);
     const enrich = await enrichGameTeams(gs);
     games.set(gs.gameId, gs);
-    res.json({ state: gs, dataSource: enrich.enriched ? "you.com" : "hardcoded" });
+    res.json({ state: gs, dataSource: enrich.source || (enrich.enriched ? "you.com" : "hardcoded") });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -124,6 +124,33 @@ app.post("/api/step", async (req, res) => {
   } catch (err) {
     console.error("Step failed:", err);
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Run the play to completion in real time. Loops the resolver event-by-event,
+// streaming each beat as it lands so the field animates live. Outcomes fall out
+// of each player's physical limitations + fatigue. The coach's pre-snap standing
+// orders (set on /snap) steer it; there are no mid-play pauses.
+app.post("/api/run", async (req, res) => {
+  const { gameId } = req.body || {};
+  const gs = games.get(gameId);
+  if (!gs) return res.status(404).json({ error: "Game not found" });
+  if (!gs.livePlay || !gs.livePlay.active) return res.status(409).json({ error: "No active play" });
+
+  const emit = streamSetup(res);
+  try {
+    let guard = 0;
+    while (gs.livePlay.active && !gs.livePlay.over && guard < 20) {
+      guard += 1;
+      const lp = await stepLivePlay(gs);
+      emit("beat", { beat: lp.beats[lp.beats.length - 1], over: lp.over });
+    }
+    emit("done", { livePlay: gs.livePlay, state: gs });
+    res.end();
+  } catch (err) {
+    console.error("Run failed:", err);
+    emit("error", { error: err.message });
+    res.end();
   }
 });
 

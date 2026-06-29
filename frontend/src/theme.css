@@ -187,10 +187,45 @@ button { font-family: var(--pixel); cursor: pointer; }
 .broadcast .story { font-size: 21px; line-height: 1.35; color: var(--ink); }
 
 /* ---------- Field extras ---------- */
-.pixel-player { transition: transform 0.5s steps(8); }
-.ball-g { transition: transform 0.6s steps(10); }
+/* Players glide between beats — smoother than before, still a touch chunky to
+   keep the retro feel. The carrier leads slightly faster than the pack. */
+.pixel-player { transition: transform 0.6s cubic-bezier(0.34, 0.02, 0.2, 1); }
+.pixel-player.carrier { transition: transform 0.5s cubic-bezier(0.4, 0, 0.15, 1); }
+.ball-g { transition: transform 0.55s cubic-bezier(0.36, 0.1, 0.2, 1); }
 @keyframes tokPulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.85; } }
 .tok-pulse-rect { animation: tokPulse 0.8s steps(2) infinite; }
+
+/* A player whose position or read changed THIS beat flashes an amber ring so the
+   eye is drawn to every state update as the play resolves event by event. */
+@keyframes beatRing {
+  0%   { opacity: 0; transform: scale(1.35); }
+  35%  { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.05); }
+}
+.beat-ring { transform-box: fill-box; transform-origin: center; animation: beatRing 1.1s ease-out forwards; }
+
+/* "New read" badge pops in, then settles with a gentle bob. */
+@keyframes badgePop { 0% { opacity: 0; transform: scale(0) translateY(4px); } 60% { opacity: 1; transform: scale(1.25); } 100% { opacity: 1; transform: scale(1); } }
+@keyframes badgeBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+.thought-badge { transform-box: fill-box; transform-origin: center; animation: badgePop 0.35s ease-out, badgeBob 1.6s ease-in-out 0.35s infinite; }
+
+/* The ball carrier's ring breathes so it's always findable. */
+@keyframes carrierPulse { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+.carrier-ring { animation: carrierPulse 1s ease-in-out infinite; }
+
+/* Motion trails get "drawn" from the player's old spot to the new one. */
+@keyframes trailDraw { from { stroke-dashoffset: 60; opacity: 0; } 40% { opacity: 0.85; } to { stroke-dashoffset: 0; opacity: 0.35; } }
+.trail { stroke-dashoffset: 60; animation: trailDraw 0.6s ease-out forwards; }
+
+/* Ball flight arc is drawn in for throws and pitches. */
+@keyframes flightDraw { from { stroke-dashoffset: 240; opacity: 0; } 30% { opacity: 0.8; } to { stroke-dashoffset: 0; opacity: 0.7; } }
+.ball-flight { stroke-dasharray: 4 5; stroke-dashoffset: 240; animation: flightDraw 0.55s ease-out forwards; }
+
+/* Field markers shimmer subtly so the field never feels frozen. */
+@keyframes losGlow { 0%, 100% { opacity: 0.8; } 50% { opacity: 1; } }
+.los-line { animation: losGlow 2.4s ease-in-out infinite; }
+@keyframes fdMarch { to { stroke-dashoffset: -22; } }
+.fd-line { animation: fdMarch 1.6s linear infinite; }
 
 /* player thought tooltip */
 .player-tip {
@@ -206,6 +241,61 @@ button { font-family: var(--pixel); cursor: pointer; }
 }
 .player-tip .pt-name { font-family: var(--pixel); font-size: 8px; color: var(--amber); margin-bottom: 5px; }
 .player-tip .pt-thought { font-size: 17px; line-height: 1.25; color: var(--ink); }
+.pixel-player { cursor: pointer; }
+.pixel-player.selected { filter: drop-shadow(0 0 0 #fff); }
+@keyframes selPulse { 0%, 100% { opacity: 0.6; } 50% { opacity: 1; } }
+.select-ring { animation: selPulse 0.9s ease-in-out infinite; }
+
+/* ---------- Player card (click a player) ---------- */
+.player-card-overlay {
+  position: fixed; inset: 0; z-index: 80;
+  background: rgba(4, 7, 13, 0.72);
+  display: flex; align-items: center; justify-content: center;
+  animation: routeIn 0.18s ease-out;
+}
+.player-card {
+  position: relative; width: 460px; max-width: 92vw; max-height: 88vh; overflow-y: auto;
+  background: var(--bg-elev); border: 3px solid #0a0e15; box-shadow: var(--shadow);
+  padding: 18px 20px 22px;
+}
+.player-card.offense { border-top: 5px solid var(--amber); }
+.player-card.defense { border-top: 5px solid var(--white); }
+.pc-close {
+  position: absolute; top: 10px; right: 10px; width: 28px; height: 28px;
+  background: var(--bg); color: var(--muted); border: 2px solid #0a0e15; cursor: pointer;
+  font-size: 14px; line-height: 1; box-shadow: var(--shadow-sm);
+}
+.pc-close:hover { color: var(--amber); }
+.pc-empty { padding: 30px 10px; color: var(--muted); text-align: center; }
+
+.pc-head { display: flex; gap: 16px; align-items: center; margin-bottom: 4px; }
+.pixel-face { border: 2px solid #0a0e15; box-shadow: var(--shadow-sm); flex-shrink: 0; image-rendering: pixelated; }
+.pc-id { min-width: 0; }
+.pc-num { font-family: var(--pixel); font-size: 22px; color: var(--amber); text-shadow: 2px 2px 0 #0a0e15; }
+.pc-name { font-size: 24px; color: var(--ink); margin: 4px 0 2px; line-height: 1.1; }
+.pc-pos { font-family: var(--pixel); font-size: 8px; color: var(--muted); letter-spacing: 0.04em; }
+.pc-fatigue { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.pc-fat-label { font-family: var(--pixel); font-size: 7px; color: var(--muted); }
+.pc-fat-bar { flex: 1; height: 8px; background: var(--bg); border: 1px solid #0a0e15; }
+.pc-fat-bar > span { display: block; height: 100%; background: var(--win-green); }
+
+.pc-section-title {
+  font-family: var(--pixel); font-size: 8px; color: var(--amber); letter-spacing: 0.04em;
+  margin: 18px 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--line);
+}
+.pc-physical { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.pc-phys { background: var(--bg); border: 2px solid #0a0e15; padding: 8px 4px; text-align: center; }
+.pc-phys .pv { display: block; font-family: var(--read); font-size: 18px; color: var(--ink); }
+.pc-phys .pl { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; }
+
+.pc-stats { display: flex; flex-direction: column; gap: 7px; }
+.pc-stat { display: grid; grid-template-columns: 120px 1fr 30px; align-items: center; gap: 10px; }
+.pc-stat .ps-label { font-size: 14px; color: var(--muted); }
+.pc-stat .ps-bar { height: 10px; background: var(--bg); border: 1px solid #0a0e15; }
+.pc-stat .ps-bar > span { display: block; height: 100%; }
+.pc-stat .ps-val { font-family: var(--read); font-size: 14px; color: var(--ink); text-align: right; }
+
+.pc-thought { font-size: 19px; line-height: 1.35; color: var(--ink); font-style: italic; }
 
 /* ---------- Coach audible bar ---------- */
 .command-bar { display: flex; align-items: stretch; gap: 10px; }

@@ -32,7 +32,11 @@ function terminalFromBall(lp, out) {
 function snapshot(playersMap) {
   const out = {};
   for (const p of Object.values(playersMap)) {
-    out[p.role] = { role: p.role, name: p.name, number: p.number, side: p.side, x: p.x, y: p.y, thought: p.thought };
+    out[p.role] = {
+      role: p.role, name: p.name, number: p.number, position: p.position, side: p.side,
+      x: p.x, y: p.y, thought: p.thought,
+      stats: p.stats, physical: p.physical, fatigue: p.fatigue,
+    };
   }
   return out;
 }
@@ -66,7 +70,7 @@ export function initLivePlay(gs, play, defCall, preSnapDecisions, coachMessages 
     const at = positions[role] || { x: los, y: 0.5 };
     players[role] = {
       role, side, name: pl.name, number: pl.number, position: pl.position,
-      stats: pl.stats, fatigue: pl.fatigue,
+      stats: pl.stats, physical: pl.physical, fatigue: pl.fatigue,
       x: clampX(at.x), y: clampLane(at.y), // keep everyone on the field even in the red zone / backed up
       thought: thoughtByRole[role] || `Ready — ${role}.`,
     };
